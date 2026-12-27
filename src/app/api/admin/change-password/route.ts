@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import bcrypt from 'bcryptjs';
-import { validateAdminApiRequest, setAdminCookie } from '@/lib/auth';
+import { validateAdminApiRequest, setAdminCookie, createAdminToken } from '@/lib/auth';
 
 export async function POST(request: NextRequest) {
   const auth = await validateAdminApiRequest(request);
@@ -19,9 +19,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (newPassword.length < 6) {
+    if (typeof newPassword !== 'string' || newPassword.length < 10) {
       return NextResponse.json(
-        { error: 'New password must be at least 6 characters long' },
+        { error: 'New password must be at least 10 characters long' },
         { status: 400 }
       );
     }
@@ -61,8 +61,13 @@ export async function POST(request: NextRequest) {
       message: 'Password changed successfully',
     });
 
-    // Slide 40-minute window forward
-    setAdminCookie(response, auth.refreshedToken);
+    // Issue a fresh token bound to the new passwordHash (invalidates all other sessions)
+    const freshToken = createAdminToken({
+      id: adminUser.id,
+      username: adminUser.username,
+      passwordHash: newHash,
+    });
+    setAdminCookie(response, freshToken);
     return response;
   } catch (error) {
     console.error('Change password error:', error);

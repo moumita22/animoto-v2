@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { prisma } from '@/lib/prisma';
 import { Prisma } from '@prisma/client';
 import Navbar from '@/components/Navbar';
@@ -17,6 +18,45 @@ interface PageProps {
     sort?: string;
     page?: string;
   }>;
+}
+
+export async function generateMetadata({ searchParams }: PageProps): Promise<Metadata> {
+  const resolved = await searchParams;
+  const q = resolved.q?.trim() || '';
+  const genre = resolved.genre?.trim() || '';
+  const language = resolved.language?.trim() || '';
+  const sort = resolved.sort || 'latest';
+  const page = Math.max(1, parseInt(resolved.page || '1', 10) || 1);
+
+  if (q) {
+    return {
+      title: `Search results for "${q}"`,
+      robots: { index: false, follow: true },
+      alternates: { canonical: '/' },
+    };
+  }
+
+  const params = new URLSearchParams();
+  if (genre) params.set('genre', genre);
+  if (language) params.set('language', language);
+  if (sort === 'rating') params.set('sort', 'rating');
+  if (page > 1) params.set('page', String(page));
+
+  const queryStr = params.toString();
+  const canonical = queryStr ? `/?${queryStr}` : '/';
+
+  const parts: string[] = [];
+  if (genre) parts.push(`${genre} Movie Reviews`);
+  else if (sort === 'rating') parts.push('Highest Rated Movie Reviews');
+  else parts.push('Curated Movie Reviews & Learnings');
+
+  if (language) parts.push(`in ${language}`);
+  if (page > 1) parts.push(`— Page ${page}`);
+
+  return {
+    ...(queryStr ? { title: parts.join(' ') } : {}),
+    alternates: { canonical },
+  };
 }
 
 export default async function HomePage({ searchParams }: PageProps) {
@@ -192,7 +232,9 @@ export default async function HomePage({ searchParams }: PageProps) {
       {/* Schema.org WebSite & Sitelinks Searchbox JSON-LD */}
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteSchema) }}
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(websiteSchema).replace(/</g, '\\u003c'),
+        }}
       />
       
       {/* Floating Glowing Cinema Balls with Firecracker Click Bursts 💥 (Homepage Only) */}

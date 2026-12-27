@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { validateAdminApiRequest, setAdminCookie } from '@/lib/auth';
+import { validateMoviePayload } from '@/lib/validation';
 
 // Update existing movie review
 export async function PUT(
@@ -19,55 +20,33 @@ export async function PUT(
   }
 
   try {
-    const body = await request.json();
-    const {
-      title,
-      slug,
-      year,
-      genre,
-      language,
-      director,
-      rating,
-      posterUrl,
-      backdropUrl,
-      trailerUrl,
-      synopsis,
-      lifeLessons,
-      featured,
-      published,
-    } = body;
+    const body = (await request.json()) as Record<string, unknown>;
+    const validation = validateMoviePayload(body);
+    if (!validation.valid) {
+      return NextResponse.json({ error: validation.error }, { status: 400 });
+    }
 
     const movie = await prisma.movieReview.update({
       where: { id: numericId },
-      data: {
-        title,
-        slug,
-        year,
-        genre,
-        language: language || 'English',
-        director,
-        rating,
-        posterUrl,
-        backdropUrl: backdropUrl || posterUrl,
-        trailerUrl: trailerUrl || null,
-        synopsis,
-        lifeLessons,
-        featured: Boolean(featured),
-        published: Boolean(published),
-      },
+      data: validation.data,
     });
 
     const response = NextResponse.json({ success: true, movie });
-    // Slide 40-minute window forward
     setAdminCookie(response, auth.refreshedToken);
     return response;
   } catch (error: unknown) {
-    const err = error as { code?: string; message?: string };
+    const err = error as { code?: string };
     if (err?.code === 'P2025') {
       return NextResponse.json({ error: 'Movie review not found' }, { status: 404 });
     }
+    if (err?.code === 'P2002') {
+      return NextResponse.json(
+        { error: 'A review with this URL slug already exists. Please choose a unique slug.' },
+        { status: 400 }
+      );
+    }
     console.error('Update movie error:', error);
-    return NextResponse.json({ error: err?.message || 'Failed to update review' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to update review' }, { status: 500 });
   }
 }
 
@@ -92,14 +71,14 @@ export async function DELETE(
       where: { id: numericId },
     });
     const response = NextResponse.json({ success: true });
-    // Slide 40-minute window forward
     setAdminCookie(response, auth.refreshedToken);
     return response;
   } catch (error: unknown) {
-    const err = error as { code?: string; message?: string };
+    const err = error as { code?: string };
     if (err?.code === 'P2025') {
       return NextResponse.json({ error: 'Movie review not found' }, { status: 404 });
     }
+    console.error('Delete movie error:', error);
     return NextResponse.json({ error: 'Failed to delete' }, { status: 500 });
   }
 }

@@ -38,11 +38,11 @@ async function main() {
   username = username.toLowerCase();
 
   if (!password) {
-    password = await prompt('Enter admin password (min 6 characters): ');
+    password = await prompt('Enter admin password (min 10 characters): ');
   }
 
-  if (!password || password.length < 6) {
-    console.error('❌ Error: Password must be at least 6 characters long.');
+  if (!password || password.length < 10) {
+    console.error('❌ Error: Password must be at least 10 characters long.');
     process.exit(1);
   }
 

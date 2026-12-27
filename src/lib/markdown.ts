@@ -79,3 +79,15 @@ export function renderMarkdown(content: string): string {
   // Sanitize raw HTML against stored XSS attacks
   return DOMPurify.sanitize(rawHtml, SANITIZE_OPTIONS);
 }
+
+/**
+ * Strips Markdown and HTML tags to produce clean plain text for SEO metadata and JSON-LD.
+ */
+export function stripMarkdown(content: string): string {
+  if (!content) return '';
+  return content
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/[#*_~`>\[\]()]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}

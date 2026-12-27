@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import crypto from 'crypto';
 import { writeFile, mkdir } from 'fs/promises';
 import path from 'path';
 import { v2 as cloudinary, UploadApiResponse } from 'cloudinary';
@@ -34,6 +35,50 @@ function uploadToCloudinary(buffer: Buffer, publicId: string): Promise<UploadApi
     );
     uploadStream.end(buffer);
   });
+}
+
+/**
+ * Validates actual image magic bytes so spoofed extensions / Content-Type headers are rejected.
+ */
+function hasValidImageSignature(buffer: Buffer): boolean {
+  if (buffer.length < 12) return false;
+
+  // JPEG: FF D8 FF
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return true;
+  }
+
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47 &&
+    buffer[4] === 0x0d &&
+    buffer[5] === 0x0a &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0x0a
+  ) {
+    return true;
+  }
+
+  // WebP: "RIFF"...."WEBP"
+  if (
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return true;
+  }
+
+  // AVIF (ISO BMFF): bytes 4-7 == "ftyp", brand in {"avif", "avis", "mif1", "msf1"}
+  if (buffer.subarray(4, 8).toString('ascii') === 'ftyp') {
+    const brand = buffer.subarray(8, 12).toString('ascii');
+    if (brand === 'avif' || brand === 'avis' || brand === 'mif1' || brand === 'msf1') {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 export async function POST(request: NextRequest) {
@@ -74,8 +119,16 @@ export async function POST(request: NextRequest) {
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
 
+    // 3. Verify actual file magic bytes match a supported image format
+    if (!hasValidImageSignature(buffer)) {
+      return NextResponse.json(
+        { error: 'Invalid image file content. File does not match JPEG, PNG, WebP, or AVIF format.' },
+        { status: 400 }
+      );
+    }
+
     // Clean sanitized filename / public_id
-    const randomSuffix = Math.random().toString(36).substring(2, 8);
+    const randomSuffix = crypto.randomUUID().slice(0, 8);
     const cleanId = `${Date.now()}-${randomSuffix}`;
     const cleanFilename = `${cleanId}${ext}`;
 
@@ -89,8 +142,14 @@ export async function POST(request: NextRequest) {
     ) {
       const uploadResult = await uploadToCloudinary(buffer, cleanId);
       publicUrl = uploadResult.secure_url;
+    } else if (process.env.NODE_ENV === 'production') {
+      console.error('Upload error: Cloudinary credentials are missing in production.');
+      return NextResponse.json(
+        { error: 'Image storage is not configured on this server.' },
+        { status: 500 }
+      );
     } else {
-      // Fallback to local public/uploads (e.g. offline local dev)
+      // Fallback to local public/uploads only in local development
       const uploadDir = path.join(process.cwd(), 'public', 'uploads');
       await mkdir(uploadDir, { recursive: true });
       const filePath = path.join(uploadDir, cleanFilename);

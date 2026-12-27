@@ -45,3 +45,14 @@ model AdminUser {
 
   @@map("admin_users")
 }
+
+model RateLimitBucket {
+  key          String    @id
+  attempts     Int       @default(0)
+  windowEndsAt DateTime  @map("window_ends_at")
+  lockedUntil  DateTime? @map("locked_until")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  @@index([windowEndsAt])
+  @@map("rate_limit_buckets")
+}

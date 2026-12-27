@@ -8,7 +8,7 @@ import Footer from '@/components/Footer';
 import AdBanner from '@/components/AdBanner';
 import InteractiveBackground from '@/components/InteractiveBackground';
 import { Star, ArrowLeft, Lightbulb, Globe, User, Film, Sparkles, Play } from 'lucide-react';
-import { renderMarkdown } from '@/lib/markdown';
+import { renderMarkdown, stripMarkdown } from '@/lib/markdown';
 import { getYouTubeEmbedUrl } from '@/lib/youtube';
 
 interface Props {
@@ -21,27 +21,44 @@ export const revalidate = 0;
 // Dynamic SEO Metadata: "Review and Learning from movie_name"
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const movie = await prisma.movieReview.findUnique({
-    where: { slug },
-  });
+  const [movie, session] = await Promise.all([
+    prisma.movieReview.findUnique({ where: { slug } }),
+    getAdminSession(),
+  ]);
 
-  if (!movie) {
+  if (!movie || (!movie.published && !session.authenticated)) {
     return {
       title: 'Review Not Found | AnimoView',
     };
   }
 
-  const pageTitle = `Review and Learning from ${movie.title}`;
-  const pageDescription = `In-depth review, critical analysis, and key learnings from ${movie.title} (${movie.year}), directed by ${movie.director}. Score: ${movie.rating}/10.`;
+  const pageTitle = `Review and Learning from ${movie.title} (${movie.year})`;
+  const cleanExcerpt = stripMarkdown(movie.synopsis).slice(0, 140);
+  const pageDescription = `${movie.title} (${movie.year}) review — directed by ${movie.director}. Score: ${movie.rating}/10. ${cleanExcerpt}${cleanExcerpt.length >= 140 ? '...' : ''}`;
+  const canonicalPath = `/reviews/${movie.slug}`;
 
   return {
     title: pageTitle,
     description: pageDescription,
+    keywords: [
+      `${movie.title} review`,
+      `${movie.title} life lessons`,
+      `${movie.title} ${movie.year}`,
+      `${movie.director} movies`,
+      `${movie.genre} movie review`,
+      'AnimoView',
+    ],
+    alternates: {
+      canonical: canonicalPath,
+    },
     openGraph: {
       title: pageTitle,
       description: pageDescription,
+      url: canonicalPath,
       images: [movie.backdropUrl || movie.posterUrl],
       type: 'article',
+      publishedTime: movie.createdAt.toISOString(),
+      modifiedTime: movie.updatedAt.toISOString(),
     },
     twitter: {
       card: 'summary_large_image',
@@ -80,11 +97,17 @@ export default async function ReviewDetailPage({ params }: Props) {
   }
 
   const trailerEmbedUrl = getYouTubeEmbedUrl(movie.trailerUrl);
+  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://animoview.com').replace(/\/+$/, '');
+  const reviewUrl = `${siteUrl}/reviews/${movie.slug}`;
+  const cleanSynopsis = stripMarkdown(movie.synopsis);
 
   // Google Structured Data (JSON-LD) for Star Rating Rich Snippet
   const jsonLd: Record<string, unknown> = {
     '@context': 'https://schema.org',
     '@type': 'Review',
+    url: reviewUrl,
+    datePublished: movie.createdAt.toISOString(),
+    dateModified: movie.updatedAt.toISOString(),
     itemReviewed: {
       '@type': 'Movie',
       name: movie.title,
@@ -102,14 +125,16 @@ export default async function ReviewDetailPage({ params }: Props) {
       worstRating: '1',
     },
     author: {
-      '@type': 'Person',
+      '@type': 'Organization',
       name: 'AnimoView Editorial',
     },
     publisher: {
       '@type': 'Organization',
       name: 'AnimoView',
+      url: siteUrl,
     },
-    description: movie.synopsis,
+    description: cleanSynopsis.slice(0, 300),
+    reviewBody: cleanSynopsis,
     ...(trailerEmbedUrl && {
       video: {
         '@type': 'VideoObject',
@@ -122,12 +147,45 @@ export default async function ReviewDetailPage({ params }: Props) {
     }),
   };
 
+  const breadcrumbJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      {
+        '@type': 'ListItem',
+        position: 1,
+        name: 'Home',
+        item: siteUrl,
+      },
+      {
+        '@type': 'ListItem',
+        position: 2,
+        name: movie.genre.split(',')[0].trim(),
+        item: `${siteUrl}/?genre=${encodeURIComponent(movie.genre.split(',')[0].trim())}`,
+      },
+      {
+        '@type': 'ListItem',
+        position: 3,
+        name: movie.title,
+        item: reviewUrl,
+      },
+    ],
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-[#fbfbfa] dark:bg-[#090a0f] text-zinc-900 dark:text-zinc-100 transition-colors relative overflow-x-hidden">
       {/* Inject Google Schema JSON-LD */}
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c'),
+        }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(breadcrumbJsonLd).replace(/</g, '\\u003c'),
+        }}
       />
 
       {/* Floating Glowing Cinema Balls with Firecracker Click Bursts 💥 */}
@@ -343,9 +401,11 @@ export default async function ReviewDetailPage({ params }: Props) {
               )}
 
               {/* Sidebar Display Ad */}
-              <div className="p-4 rounded-3xl bg-white dark:bg-[#12141e] border border-zinc-200 dark:border-zinc-800/80 shadow-sm">
-                <AdBanner slot="sidebar-display" format="rectangle" />
-              </div>
+              {process.env.NEXT_PUBLIC_ENABLE_ADS === 'true' && (
+                <div className="p-4 rounded-3xl bg-white dark:bg-[#12141e] border border-zinc-200 dark:border-zinc-800/80 shadow-sm">
+                  <AdBanner slot="sidebar-display" format="rectangle" />
+                </div>
+              )}
 
             </aside>
 

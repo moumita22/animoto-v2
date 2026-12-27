@@ -64,6 +64,21 @@ async function main() {
     );
   `);
 
+  console.log('4b. Ensuring rate_limit_buckets table exists...');
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS rate_limit_buckets (
+      key TEXT PRIMARY KEY,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      window_ends_at TIMESTAMP WITH TIME ZONE NOT NULL,
+      locked_until TIMESTAMP WITH TIME ZONE,
+      updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS rate_limit_buckets_window_ends_at_idx
+    ON rate_limit_buckets (window_ends_at);
+  `);
+
   const existingAdmin = await prisma.$queryRawUnsafe(
     `SELECT id FROM admin_users WHERE username = $1 LIMIT 1;`,
     'admin'

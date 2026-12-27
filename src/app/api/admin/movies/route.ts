@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { validateAdminApiRequest, setAdminCookie } from '@/lib/auth';
+import { validateMoviePayload } from '@/lib/validation';
 
 export async function POST(request: NextRequest) {
   const auth = await validateAdminApiRequest(request);
@@ -9,27 +10,17 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const body = await request.json();
-    const {
-      title,
-      slug,
-      year,
-      genre,
-      language,
-      director,
-      rating,
-      posterUrl,
-      backdropUrl,
-      trailerUrl,
-      synopsis,
-      lifeLessons,
-      featured,
-      published,
-    } = body;
+    const body = (await request.json()) as Record<string, unknown>;
+    const validation = validateMoviePayload(body);
+    if (!validation.valid) {
+      return NextResponse.json({ error: validation.error }, { status: 400 });
+    }
+
+    const data = validation.data;
 
     // Check if slug is already taken
     const existing = await prisma.movieReview.findUnique({
-      where: { slug },
+      where: { slug: data.slug },
     });
     if (existing) {
       return NextResponse.json(
@@ -38,32 +29,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const movie = await prisma.movieReview.create({
-      data: {
-        title,
-        slug,
-        year,
-        genre,
-        language: language || 'English',
-        director,
-        rating,
-        posterUrl,
-        backdropUrl: backdropUrl || posterUrl,
-        trailerUrl: trailerUrl || null,
-        synopsis,
-        lifeLessons,
-        featured: Boolean(featured),
-        published: Boolean(published),
-      },
-    });
+    const movie = await prisma.movieReview.create({ data });
 
     const response = NextResponse.json({ success: true, movie });
-    // Slide the 40-minute window forward
     setAdminCookie(response, auth.refreshedToken);
     return response;
   } catch (error: unknown) {
     console.error('Create movie error:', error);
-    const message = error instanceof Error ? error.message : 'Failed to create movie review';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to create movie review' }, { status: 500 });
   }
 }

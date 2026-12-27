@@ -7,6 +7,10 @@ export default function AdBanner({
   format?: 'horizontal' | 'rectangle' | 'in-feed';
   label?: string;
 }) {
+  if (process.env.NEXT_PUBLIC_ENABLE_ADS !== 'true') {
+    return null;
+  }
+
   const isHorizontal = format === 'horizontal';
   const isInFeed = format === 'in-feed';
 

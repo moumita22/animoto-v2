@@ -65,8 +65,8 @@ export default function AdminDashboardView({
     setPasswordError('');
     setPasswordSuccess('');
 
-    if (newPassword.length < 6) {
-      setPasswordError('New password must be at least 6 characters long');
+    if (newPassword.length < 10) {
+      setPasswordError('New password must be at least 10 characters long');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -485,7 +485,7 @@ export default function AdminDashboardView({
                     required
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="At least 6 characters"
+                    placeholder="At least 10 characters"
                     className="w-full pl-10 pr-10 py-2.5 rounded-xl text-xs sm:text-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
                   />
                   <button

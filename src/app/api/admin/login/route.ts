@@ -2,88 +2,41 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import bcrypt from 'bcryptjs';
 import { createAdminToken, SESSION_COOKIE_NAME, INACTIVITY_TIMEOUT_MS } from '@/lib/auth';
-
-interface RateLimitRecord {
-  attempts: number;
-  lockoutUntil: number; // timestamp in ms
-}
+import {
+  getClientIp,
+  checkRateLimit,
+  recordRateLimitAttempt,
+  clearRateLimit,
+} from '@/lib/rate-limit';
 
 const MAX_ATTEMPTS = 5;
 const LOCKOUT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes lockout
-
-// In-memory attempt store keyed by IP
-const rateLimitMap = new Map<string, RateLimitRecord>();
-
-function getClientIp(request: NextRequest): string {
-  const forwardedFor = request.headers.get('x-forwarded-for');
-  const realIp = request.headers.get('x-real-ip');
-  return forwardedFor?.split(',')[0].trim() || realIp || '127.0.0.1';
-}
-
-function checkRateLimit(ip: string): { allowed: boolean; remainingAttempts: number; retryAfterSeconds?: number } {
-  const now = Date.now();
-  const record = rateLimitMap.get(ip);
-
-  if (!record) {
-    return { allowed: true, remainingAttempts: MAX_ATTEMPTS };
-  }
-
-  // If locked out, check if lockout has expired
-  if (record.lockoutUntil > now) {
-    const retryAfterSeconds = Math.ceil((record.lockoutUntil - now) / 1000);
-    return { allowed: false, remainingAttempts: 0, retryAfterSeconds };
-  }
-
-  // Reset if lockout window has passed
-  if (record.lockoutUntil > 0 && record.lockoutUntil <= now) {
-    rateLimitMap.delete(ip);
-    return { allowed: true, remainingAttempts: MAX_ATTEMPTS };
-  }
-
-  return { allowed: true, remainingAttempts: Math.max(0, MAX_ATTEMPTS - record.attempts) };
-}
-
-function recordFailedAttempt(ip: string): { remainingAttempts: number; lockoutTriggered: boolean } {
-  const now = Date.now();
-  const record = rateLimitMap.get(ip) || { attempts: 0, lockoutUntil: 0 };
-  record.attempts += 1;
-
-  if (record.attempts >= MAX_ATTEMPTS) {
-    record.lockoutUntil = now + LOCKOUT_WINDOW_MS;
-    rateLimitMap.set(ip, record);
-    return { remainingAttempts: 0, lockoutTriggered: true };
-  }
-
-  rateLimitMap.set(ip, record);
-  return { remainingAttempts: MAX_ATTEMPTS - record.attempts, lockoutTriggered: false };
-}
-
-function clearRateLimit(ip: string) {
-  rateLimitMap.delete(ip);
-}
+const RATE_LIMIT_SCOPE = 'admin_login';
 
 export async function POST(request: NextRequest) {
   const ip = getClientIp(request);
 
-  // 1. Check rate limit before executing intensive operations
-  const rateStatus = checkRateLimit(ip);
-  if (!rateStatus.allowed) {
-    const minutesRemaining = Math.max(1, Math.ceil((rateStatus.retryAfterSeconds || 60) / 60));
-    return NextResponse.json(
-      { error: `Too many failed login attempts. Please wait ${minutesRemaining} minute${minutesRemaining === 1 ? '' : 's'} before trying again.` },
-      {
-        status: 429,
-        headers: {
-          'Retry-After': String(rateStatus.retryAfterSeconds || 900),
-        },
-      }
-    );
-  }
-
   try {
+    // 1. Check PostgreSQL-backed rate limit before executing intensive operations
+    const rateStatus = await checkRateLimit(RATE_LIMIT_SCOPE, ip, MAX_ATTEMPTS);
+    if (!rateStatus.allowed) {
+      const minutesRemaining = Math.max(1, Math.ceil((rateStatus.retryAfterSeconds || 60) / 60));
+      return NextResponse.json(
+        {
+          error: `Too many failed login attempts. Please wait ${minutesRemaining} minute${minutesRemaining === 1 ? '' : 's'} before trying again.`,
+        },
+        {
+          status: 429,
+          headers: {
+            'Retry-After': String(rateStatus.retryAfterSeconds || 900),
+          },
+        }
+      );
+    }
+
     const body = await request.json();
-    const username = (body.username || '').trim().toLowerCase();
-    const password = body.password || '';
+    const username = (typeof body.username === 'string' ? body.username : '').trim().toLowerCase();
+    const password = typeof body.password === 'string' ? body.password : '';
 
     if (!username || !password) {
       return NextResponse.json({ error: 'Username and password are required' }, { status: 400 });
@@ -95,30 +48,57 @@ export async function POST(request: NextRequest) {
     });
 
     if (!adminUser) {
-      const fail = recordFailedAttempt(ip);
+      const fail = await recordRateLimitAttempt(
+        RATE_LIMIT_SCOPE,
+        ip,
+        MAX_ATTEMPTS,
+        LOCKOUT_WINDOW_MS
+      );
       const remainingMsg = fail.lockoutTriggered
         ? 'Too many failed login attempts. Locked out for 15 minutes.'
         : `Invalid username or password. (${fail.remainingAttempts} attempt${fail.remainingAttempts === 1 ? '' : 's'} remaining)`;
-      return NextResponse.json({ error: remainingMsg }, { status: fail.lockoutTriggered ? 429 : 401 });
+      return NextResponse.json(
+        { error: remainingMsg },
+        {
+          status: fail.lockoutTriggered ? 429 : 401,
+          ...(fail.lockoutTriggered && {
+            headers: { 'Retry-After': String(fail.retryAfterSeconds || 900) },
+          }),
+        }
+      );
     }
 
     // Verify bcrypt hash
     const isPasswordValid = await bcrypt.compare(password, adminUser.passwordHash);
     if (!isPasswordValid) {
-      const fail = recordFailedAttempt(ip);
+      const fail = await recordRateLimitAttempt(
+        RATE_LIMIT_SCOPE,
+        ip,
+        MAX_ATTEMPTS,
+        LOCKOUT_WINDOW_MS
+      );
       const remainingMsg = fail.lockoutTriggered
         ? 'Too many failed login attempts. Locked out for 15 minutes.'
         : `Invalid username or password. (${fail.remainingAttempts} attempt${fail.remainingAttempts === 1 ? '' : 's'} remaining)`;
-      return NextResponse.json({ error: remainingMsg }, { status: fail.lockoutTriggered ? 429 : 401 });
+      return NextResponse.json(
+        { error: remainingMsg },
+        {
+          status: fail.lockoutTriggered ? 429 : 401,
+          ...(fail.lockoutTriggered && {
+            headers: { 'Retry-After': String(fail.retryAfterSeconds || 900) },
+          }),
+        }
+      );
     }
 
     // Login successful: Reset rate limit tracker for this IP
-    clearRateLimit(ip);
+    await clearRateLimit(RATE_LIMIT_SCOPE, ip);
 
     // Create 40-minute server auth token
     const token = createAdminToken({
       id: adminUser.id,
       username: adminUser.username,
+      passwordHash: adminUser.passwordHash,
     });
 
     const response = NextResponse.json({
