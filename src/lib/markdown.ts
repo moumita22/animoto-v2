@@ -1,13 +1,13 @@
 import { marked } from 'marked';
-import DOMPurify from 'isomorphic-dompurify';
+import sanitizeHtml from 'sanitize-html';
 
 marked.setOptions({
   gfm: true,
   breaks: true,
 });
 
-const SANITIZE_OPTIONS = {
-  ALLOWED_TAGS: [
+const SANITIZE_OPTIONS: sanitizeHtml.IOptions = {
+  allowedTags: [
     'b',
     'strong',
     'i',
@@ -41,19 +41,14 @@ const SANITIZE_OPTIONS = {
     'td',
     'span',
   ],
-  ALLOWED_ATTR: [
-    'href',
-    'title',
-    'target',
-    'rel',
-    'src',
-    'alt',
-    'width',
-    'height',
-    'class',
-  ],
-  FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'style', 'form', 'input', 'button'],
-  FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'onblur'],
+  allowedAttributes: {
+    a: ['href', 'title', 'target', 'rel'],
+    img: ['src', 'alt', 'title', 'width', 'height', 'class'],
+    '*': ['class'],
+  },
+  allowedSchemes: ['http', 'https', 'mailto'],
+  allowProtocolRelative: false,
+  disallowedTagsMode: 'discard',
 };
 
 /**
@@ -62,7 +57,7 @@ const SANITIZE_OPTIONS = {
  * - Double-click / space tolerance: ** bold ** or **bold ** -> rendered properly!
  * - Raw HTML tags: <b>bold</b>, <i>italic</i>, <u>underline</u>
  * - Headings, bullet lists, quotes
- * - DOMPurify sanitization preventing stored XSS injection
+ * - sanitize-html sanitization preventing stored XSS injection (no jsdom dependency)
  */
 export function renderMarkdown(content: string): string {
   if (!content || !content.trim()) return '';
@@ -77,7 +72,7 @@ export function renderMarkdown(content: string): string {
   const rawHtml = marked.parse(normalized, { gfm: true, breaks: true }) as string;
 
   // Sanitize raw HTML against stored XSS attacks
-  return DOMPurify.sanitize(rawHtml, SANITIZE_OPTIONS);
+  return sanitizeHtml(rawHtml, SANITIZE_OPTIONS);
 }
 
 /**
