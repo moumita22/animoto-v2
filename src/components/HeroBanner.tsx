@@ -8,8 +8,8 @@ export default function HeroBanner({ movie }: { movie: MovieItem | null }) {
   return (
     <section className="relative w-full rounded-3xl overflow-hidden mb-12 shadow-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-950 group">
       
-      {/* 100% Visible, Crisp, High-Res Cinematic Image */}
-      <div className="relative w-full aspect-[21/9] min-h-[380px] sm:min-h-[460px] overflow-hidden">
+      {/* Compact, Crisp Cinematic Image */}
+      <div className="relative w-full aspect-[21/9] min-h-[260px] sm:min-h-[300px] max-h-[340px] overflow-hidden">
         <img
           src={movie.backdropUrl || movie.posterUrl}
           alt={`Review and Learning from ${movie.title}`}
@@ -35,11 +35,11 @@ export default function HeroBanner({ movie }: { movie: MovieItem | null }) {
         </div>
 
         {/* Content Sitting Cleanly on Lower Gradient */}
-        <div className="absolute bottom-0 inset-x-0 p-6 sm:p-10 z-10 flex flex-col justify-end text-white">
+        <div className="absolute bottom-0 inset-x-0 p-5 sm:p-7 z-10 flex flex-col justify-end text-white">
           
           <div className="max-w-3xl">
             {/* Title */}
-            <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black tracking-tight text-white mb-2 drop-shadow-md">
+            <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white mb-2 drop-shadow-md">
               {movie.title}
             </h1>
 

@@ -2,21 +2,28 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { writeFile, mkdir } from 'fs/promises';
 import path from 'path';
-import { v2 as cloudinary, UploadApiResponse } from 'cloudinary';
+import { UploadApiResponse } from 'cloudinary';
 import { validateAdminApiRequest, setAdminCookie } from '@/lib/auth';
+import { cloudinary, isCloudinaryConfigured } from '@/lib/cloudinary';
 
-// Configure Cloudinary from environment
-cloudinary.config({
-  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-  api_key: process.env.CLOUDINARY_API_KEY,
-  api_secret: process.env.CLOUDINARY_API_SECRET,
-  secure: true,
-});
+type ImageTarget = 'poster' | 'backdrop';
+
+const IMAGE_LIMITS: Record<ImageTarget, { width: number; height: number }> = {
+  poster: { width: 600, height: 900 },
+  backdrop: { width: 1280, height: 720 },
+};
 
 /**
- * Uploads a buffer directly to Cloudinary using upload_stream
+ * Uploads a buffer directly to Cloudinary using upload_stream,
+ * resizing down (never upscaling) and compressing to WebP before storing.
  */
-function uploadToCloudinary(buffer: Buffer, publicId: string): Promise<UploadApiResponse> {
+function uploadToCloudinary(
+  buffer: Buffer,
+  publicId: string,
+  target: ImageTarget | null
+): Promise<UploadApiResponse> {
+  const limits = target ? IMAGE_LIMITS[target] : { width: 1280, height: 1280 };
+
   return new Promise((resolve, reject) => {
     const uploadStream = cloudinary.uploader.upload_stream(
       {
@@ -24,6 +31,14 @@ function uploadToCloudinary(buffer: Buffer, publicId: string): Promise<UploadApi
         public_id: publicId,
         resource_type: 'image',
         format: 'webp',
+        transformation: [
+          {
+            width: limits.width,
+            height: limits.height,
+            crop: 'limit',
+            quality: 'auto:good',
+          },
+        ],
       },
       (error, result) => {
         if (error || !result) {
@@ -90,6 +105,9 @@ export async function POST(request: NextRequest) {
   try {
     const data = await request.formData();
     const file: File | null = data.get('file') as unknown as File;
+    const rawTarget = data.get('target');
+    const target: ImageTarget | null =
+      rawTarget === 'poster' || rawTarget === 'backdrop' ? rawTarget : null;
 
     if (!file) {
       return NextResponse.json({ error: 'No file received' }, { status: 400 });
@@ -135,12 +153,8 @@ export async function POST(request: NextRequest) {
     let publicUrl = '';
 
     // If Cloudinary credentials are configured, upload to Cloudinary CDN
-    if (
-      process.env.CLOUDINARY_CLOUD_NAME &&
-      process.env.CLOUDINARY_API_KEY &&
-      process.env.CLOUDINARY_API_SECRET
-    ) {
-      const uploadResult = await uploadToCloudinary(buffer, cleanId);
+    if (isCloudinaryConfigured()) {
+      const uploadResult = await uploadToCloudinary(buffer, cleanId, target);
       publicUrl = uploadResult.secure_url;
     } else if (process.env.NODE_ENV === 'production') {
       console.error('Upload error: Cloudinary credentials are missing in production.');

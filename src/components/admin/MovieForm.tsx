@@ -92,6 +92,7 @@ export default function MovieForm({ initialData, isEdit = false }: MovieFormProp
   const handleFileUpload = async (file: File, target: 'poster' | 'backdrop') => {
     const formData = new FormData();
     formData.append('file', file);
+    formData.append('target', target);
 
     if (target === 'poster') setUploadingPoster(true);
     else setUploadingBackdrop(true);

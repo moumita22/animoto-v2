@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { validateAdminApiRequest, setAdminCookie } from '@/lib/auth';
 import { validateMoviePayload } from '@/lib/validation';
+import { cleanupOrphanedCloudinaryImages } from '@/lib/cloudinary';
 
 // Update existing movie review
 export async function PUT(
@@ -26,10 +27,23 @@ export async function PUT(
       return NextResponse.json({ error: validation.error }, { status: 400 });
     }
 
+    const existing = await prisma.movieReview.findUnique({
+      where: { id: numericId },
+      select: { posterUrl: true, backdropUrl: true },
+    });
+    if (!existing) {
+      return NextResponse.json({ error: 'Movie review not found' }, { status: 404 });
+    }
+
     const movie = await prisma.movieReview.update({
       where: { id: numericId },
       data: validation.data,
     });
+
+    await cleanupOrphanedCloudinaryImages(
+      [existing.posterUrl, existing.backdropUrl],
+      [movie.posterUrl, movie.backdropUrl]
+    );
 
     const response = NextResponse.json({ success: true, movie });
     setAdminCookie(response, auth.refreshedToken);
@@ -67,9 +81,13 @@ export async function DELETE(
   }
 
   try {
-    await prisma.movieReview.delete({
+    const deleted = await prisma.movieReview.delete({
       where: { id: numericId },
+      select: { posterUrl: true, backdropUrl: true },
     });
+
+    await cleanupOrphanedCloudinaryImages([deleted.posterUrl, deleted.backdropUrl]);
+
     const response = NextResponse.json({ success: true });
     setAdminCookie(response, auth.refreshedToken);
     return response;

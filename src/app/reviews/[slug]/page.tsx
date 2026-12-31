@@ -206,8 +206,8 @@ export default async function ReviewDetailPage({ params }: Props) {
 
       <main className="flex-1">
         
-        {/* BIG VISIBLE CRISP CINEMATIC BACKDROP IMAGE */}
-        <section className="relative w-full aspect-[21/9] min-h-[420px] sm:min-h-[520px] bg-zinc-950 overflow-hidden">
+        {/* COMPACT CRISP CINEMATIC BACKDROP IMAGE */}
+        <section className="relative w-full aspect-[21/9] min-h-[260px] sm:min-h-[320px] max-h-[360px] bg-zinc-950 overflow-hidden">
           
           {/* 100% Brightness & Zero Blur Image */}
           <img
@@ -245,7 +245,7 @@ export default async function ReviewDetailPage({ params }: Props) {
               </span>
             </div>
 
-            <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black text-white tracking-tight leading-tight mb-3 drop-shadow-lg">
+            <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black text-white tracking-tight leading-tight mb-2.5 drop-shadow-lg">
               Review and Learning from {movie.title}
             </h1>
 
